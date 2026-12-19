@@ -1,5 +1,13 @@
 from faker import Faker
 import random
+import sqlite3
+
+from pathlib import Path
+
+ruta_proyecto = Path(__file__).resolve().parent
+ruta_sql = ruta_proyecto / "sql" / "01_esquema.sql"
+ruta_db = ruta_proyecto / "data" / "shoppy.db"
+
 
 fake = Faker("es_ES")
 
@@ -65,6 +73,7 @@ for i in range(30):
     ciudad,provincia= random.choice(ciudades_provincias)
     
     proveedor={"id_proveedor":i+1,
+		"codigo_proveedor": f"PROV{i+1:03d}",
                "nombre": fake.company(),
                "direccion": fake.street_address(),
                "ciudad": ciudad,
@@ -92,8 +101,11 @@ categorias = [
 lista_categorias=[]
 
 for i, categoria in enumerate(categorias):
-    registro={"id_categoria": i+1,
-              "nombre": categoria}
+    registro = {
+        "id_categoria": i + 1,
+        "codigo_categoria": f"CAT{i+1:03d}",
+        "nombre": categoria
+    }
 
     lista_categorias.append(registro)
 
@@ -114,9 +126,13 @@ nombres_piezas=[
 ]
 
 
+colores = ["Negro", "Blanco", "Gris", "Azul", "Rojo", "Plateado"]
+
 for i in range(100):
     pieza={"id_pieza": i + 1,
+        "codigo_pieza": f"PIE{i+1:03d}",
         "nombre": random.choice(nombres_piezas),
+        "color": random.choice(colores),
         "id_categoria": random.choice(lista_categorias)["id_categoria"],
         "precio": round(random.uniform(10, 1500), 2)
     }
@@ -134,19 +150,35 @@ suministros = []
 fecha_inicio = date(2024, 1, 1)
 fecha_fin = date(2025, 12, 31)
 
+combinaciones_usadas = set()
+
 for i in range(3000):
 
-    dias_entre_fechas = (fecha_fin - fecha_inicio).days
+    while True:
+        dias_entre_fechas = (fecha_fin - fecha_inicio).days
 
-    fecha_suministro = fecha_inicio + timedelta(
-        days=random.randint(0, dias_entre_fechas)
-    )
+        fecha_suministro = fecha_inicio + timedelta(
+            days=random.randint(0, dias_entre_fechas)
+        )
+
+        id_proveedor = random.randint(1, 30)
+        id_pieza = random.randint(1, 100)
+
+        combinacion = (
+            id_proveedor,
+            id_pieza,
+            fecha_suministro.isoformat()
+        )
+
+        if combinacion not in combinaciones_usadas:
+            combinaciones_usadas.add(combinacion)
+            break
 
     suministro = {
         "id_suministro": i + 1,
-        "id_proveedor": random.randint(1, 30),
-        "id_pieza": random.randint(1, 100),
-        "fecha": fecha_suministro.isoformat(),
+        "id_proveedor": id_proveedor,
+        "id_pieza": id_pieza,
+        "fecha_suministro": fecha_suministro.isoformat(),
         "cantidad": random.randint(1, 500)
     }
 
@@ -158,3 +190,81 @@ for suministro in suministros[:10]:
     print(suministro)
 
 print("\nTotal de suministros generados:", len(suministros))
+
+# Conectar con la base de datos
+conexion = sqlite3.connect(ruta_db)
+
+print("Conexión con la base de datos establecida")
+
+# Leer el esquema SQL
+with open(ruta_sql, "r", encoding="utf-8") as archivo:
+    esquema = archivo.read()
+
+# Ejecutar el esquema y crear las tablas
+conexion.executescript(esquema)
+
+print("Tablas creadas correctamente")
+
+for proveedor in proveedores:
+    conexion.execute("""
+        INSERT INTO proveedores
+        (codigo_proveedor, nombre, direccion, ciudad, provincia)
+        VALUES (?, ?, ?, ?, ?)
+    """, (
+        proveedor["codigo_proveedor"],
+        proveedor["nombre"],
+        proveedor["direccion"],
+        proveedor["ciudad"],
+        proveedor["provincia"]
+    ))
+
+print("Proveedores insertados correctamente")
+
+for categoria in lista_categorias:
+    conexion.execute("""
+        INSERT INTO categorias
+        (codigo_categoria, nombre)
+        VALUES (?, ?)
+    """, (
+        categoria["codigo_categoria"],
+        categoria["nombre"]
+    ))
+
+print("Categorías insertadas correctamente")
+
+for pieza in piezas:
+    conexion.execute("""
+        INSERT INTO piezas
+        (codigo_pieza, nombre, color, precio, id_categoria)
+        VALUES (?, ?, ?, ?, ?)
+    """, (
+        pieza["codigo_pieza"],
+        pieza["nombre"],
+        pieza["color"],
+        pieza["precio"],
+        pieza["id_categoria"]
+    ))
+
+print("Piezas insertadas correctamente")
+
+for suministro in suministros:
+    conexion.execute("""
+        INSERT INTO suministros
+        (id_proveedor, id_pieza, fecha_suministro, cantidad)
+        VALUES (?, ?, ?, ?)
+    """, (
+        suministro["id_proveedor"],
+        suministro["id_pieza"],
+        suministro["fecha_suministro"],
+        suministro["cantidad"]
+    ))
+
+print("Suministros insertados correctamente")
+
+# Guardar los cambios
+conexion.commit()
+
+# Cerrar la conexión
+conexion.close()
+
+print("Base de datos creada y rellenada correctamente")
